@@ -23,3 +23,9 @@ ingress:
         - path: /
           pathType: ImplementationSpecific
 
+db:
+  host: "172.31.34.125"   # postgresdb private IP
+  port: 5432
+  name: goweb
+  sslmode: require
+  maxConns: 5             # 3 pods in a rollout x 5 = 15, under the role limit of 30
