@@ -32,6 +32,52 @@ func TestMain(t *testing.T) {
 	}
 }
 
+func TestHealthz(t *testing.T) {
+	rr := httptest.NewRecorder()
+	newMux().ServeHTTP(rr, httptest.NewRequest("GET", "/healthz", nil))
+	if rr.Code != http.StatusOK {
+		t.Errorf("/healthz: got %d want 200", rr.Code)
+	}
+}
+
+func TestReadyz(t *testing.T) {
+	t.Cleanup(func() { shuttingDown.Store(false) })
+
+	rr := httptest.NewRecorder()
+	newMux().ServeHTTP(rr, httptest.NewRequest("GET", "/readyz", nil))
+	if rr.Code != http.StatusOK {
+		t.Errorf("/readyz when ready: got %d want 200 (%s)", rr.Code, rr.Body)
+	}
+
+	// During shutdown readiness must fail, so the pod leaves Service endpoints...
+	shuttingDown.Store(true)
+	rr = httptest.NewRecorder()
+	newMux().ServeHTTP(rr, httptest.NewRequest("GET", "/readyz", nil))
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Errorf("/readyz when shutting down: got %d want 503", rr.Code)
+	}
+
+	// ...while liveness stays OK, so the kubelet does not restart it mid-drain.
+	rr = httptest.NewRecorder()
+	newMux().ServeHTTP(rr, httptest.NewRequest("GET", "/healthz", nil))
+	if rr.Code != http.StatusOK {
+		t.Errorf("/healthz when shutting down: got %d want 200", rr.Code)
+	}
+}
+
+func TestReadyzMissingFile(t *testing.T) {
+	orig := requiredFiles
+	t.Cleanup(func() { requiredFiles = orig })
+	requiredFiles = append([]string{}, orig...)
+	requiredFiles = append(requiredFiles, "static/does-not-exist.html")
+
+	rr := httptest.NewRecorder()
+	newMux().ServeHTTP(rr, httptest.NewRequest("GET", "/readyz", nil))
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Errorf("/readyz with missing file: got %d want 503", rr.Code)
+	}
+}
+
 func TestRootRedirect(t *testing.T) {
 	cases := map[string]int{"/": http.StatusFound, "/nope": http.StatusNotFound}
 	for path, want := range cases {
